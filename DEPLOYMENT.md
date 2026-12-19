@@ -100,16 +100,16 @@ If you change a plan's price in the app, create a matching PayPal plan and updat
 
 ## Founder access and pre-release emails
 
-The first 1,000 Clerk accounts by account creation time receive founder numbers and lifetime Ultra access. Founder welcome messages are transactional. Pre-release feature emails are separate and only sent to users who enable **Settings → Preferences → Send me pre-release feature updates**; every message includes an unsubscribe link.
+The first 500 Clerk accounts by account creation time receive founder numbers and lifetime Ultra access. Founder welcome messages are transactional. Pre-release feature emails are separate and only sent to users who enable **Settings → Preferences → Send me pre-release feature updates**; every message includes an unsubscribe link.
 
 1. Apply the database schema using the production `DATABASE_URL` (`pnpm -C lib/db push`).
 2. Configure a verified sender in Resend and set `RESEND_API_KEY` and `EMAIL_FROM` on the API host.
 3. Set `CLERK_SECRET_KEY`, `CLERK_WEBHOOK_SECRET`, and `FEATURE_ANNOUNCEMENT_ADMIN_TOKEN` on the API host.
-4. Before enabling the Clerk webhook, call `POST /api/admin/founders/backfill` once with `Authorization: Bearer <FEATURE_ANNOUNCEMENT_ADMIN_TOKEN>`. It imports existing Clerk users oldest-first, assigns up to 1,000 founder numbers, and sends welcome emails to verified addresses. Public signup should remain paused until backfill completes.
+4. Before enabling the Clerk webhook, call `POST /api/admin/founders/backfill` once with `Authorization: Bearer <FEATURE_ANNOUNCEMENT_ADMIN_TOKEN>`. It imports existing Clerk users oldest-first, assigns up to 500 founder numbers, and sends welcome emails to verified addresses. Public signup should remain paused until backfill completes.
 5. In Clerk Production, create a webhook for `https://theryn.dev/api/webhooks/clerk` subscribed to `user.created` and `user.updated`, then set the endpoint's signing secret as `CLERK_WEBHOOK_SECRET` and restart the API.
 6. To send a feature preview email, POST `{ "slug": "unique-feature-id", "title": "Feature name", "summary": "What users can preview", "previewUrl": "https://..." }` to `/api/admin/feature-announcements` with the admin bearer token. Repeating the same slug retries only unsent deliveries; the content must match the original.
 
-The founder sequence is assigned at activation/backfill, not retroactively from unimported accounts. The backfill uses Clerk's existing account creation timestamps so the first 1,000 are ordered consistently.
+The founder sequence is assigned at activation/backfill, not retroactively from unimported accounts. The backfill uses Clerk's existing account creation timestamps so the first 500 are ordered consistently.
 
 ## Production hardening
 
