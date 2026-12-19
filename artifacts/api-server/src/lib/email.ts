@@ -8,7 +8,7 @@ export interface EmailMessage {
 
 export async function sendEmail(options: EmailMessage & { idempotencyKey: string }): Promise<void> {
   const apiKey = process.env.RESEND_API_KEY?.trim();
-  const from = process.env.EMAIL_FROM?.trim();
+  const from = getBrandedFromAddress();
   if (!apiKey || !from) throw new Error("Email delivery is not configured.");
 
   const response = await fetch("https://api.resend.com/emails", {
@@ -40,7 +40,7 @@ export async function sendEmail(options: EmailMessage & { idempotencyKey: string
 
 export async function sendEmailBatch(messages: EmailMessage[], idempotencyKey: string): Promise<void> {
   const apiKey = process.env.RESEND_API_KEY?.trim();
-  const from = process.env.EMAIL_FROM?.trim();
+  const from = getBrandedFromAddress();
   if (!apiKey || !from) throw new Error("Email delivery is not configured.");
   if (messages.length > 100) throw new Error("Email batches may contain at most 100 messages.");
 
@@ -71,6 +71,13 @@ export async function sendEmailBatch(messages: EmailMessage[], idempotencyKey: s
   }
 }
 
+function getBrandedFromAddress(): string | undefined {
+  const configuredFrom = process.env.EMAIL_FROM?.trim();
+  if (!configuredFrom) return undefined;
+  const address = configuredFrom.match(/<\s*([^<>]+)\s*>/)?.[1]?.trim() ?? configuredFrom;
+  return `Theryn <${address}>`;
+}
+
 export function escapeHtml(value: string): string {
   return value.replace(/[&<>"']/g, character => ({
     "&": "&amp;",
@@ -80,3 +87,4 @@ export function escapeHtml(value: string): string {
     "'": "&#39;",
   })[character]!);
 }
+

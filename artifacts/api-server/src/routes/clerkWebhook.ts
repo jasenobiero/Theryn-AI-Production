@@ -9,7 +9,8 @@ import {
   userSettingsTable,
   usersTable,
 } from "@workspace/db";
-import { sendEmail, escapeHtml } from "../lib/email";
+import { sendEmail } from "../lib/email";
+import { buildFounderWelcomeEmail, FOUNDER_SPOT_LIMIT } from "../lib/founderWelcomeEmail";
 
 type ClerkEmail = {
   id?: string;
@@ -163,17 +164,14 @@ async function syncClerkUser(user: ClerkUser, isCreated: boolean): Promise<void>
     .where(and(eq(founderMemberships.userId, user.id), isNull(founderMemberships.welcomeEmailSentAt)))
     .limit(1);
   if (membership && email && emailVerified) {
-    const firstName = user.first_name?.trim();
-    const greeting = firstName ? `Hi ${escapeHtml(firstName)},` : "Hello,";
-    const founderNumber = membership.founderNumber;
-    const subject = `You're THERYN AI founder #${founderNumber}`;
-    const text = `${greeting}\n\nCongratulations! You're founder #${founderNumber} of the first 1,000 THERYN AI users. Your account has lifetime access to THERYN Ultra.\n\nSign in at ${process.env.APP_BASE_URL ?? "https://theryn.dev"}`;
-    const html = `<main style="font-family:Arial,sans-serif;max-width:560px;margin:0 auto;color:#171717"><h1>Welcome, THERYN AI founder #${founderNumber}</h1><p>${greeting}</p><p>Congratulations! You are founder <strong>#${founderNumber}</strong> in the first 1,000 THERYN AI users.</p><p>Your account has lifetime access to THERYN Ultra.</p><p><a href="${escapeHtml(process.env.APP_BASE_URL ?? "https://theryn.dev")}">Open THERYN AI</a></p></main>`;
+    const message = buildFounderWelcomeEmail({
+      appUrl: process.env.APP_BASE_URL?.trim() || "https://theryn.dev",
+      firstName: user.first_name,
+      founderNumber: membership.founderNumber,
+    });
     await sendEmail({
       to: email,
-      subject,
-      text,
-      html,
+      ...message,
       idempotencyKey: `founder-welcome-${user.id}`,
     });
     await db.update(founderMemberships)
@@ -194,7 +192,7 @@ async function enrollFounder(userId: string, email: string | null): Promise<numb
       .where(eq(founderMemberships.userId, userId))
       .limit(1);
     if (existing) return existing.founderNumber;
-    if (!state?.initializedAt || state.nextFounderNumber > 1000) return null;
+    if (!state?.initializedAt || state.nextFounderNumber > FOUNDER_SPOT_LIMIT) return null;
 
     const founderNumber = state.nextFounderNumber;
     await tx.insert(founderMemberships).values({ userId, email, founderNumber });
@@ -204,3 +202,4 @@ async function enrollFounder(userId: string, email: string | null): Promise<numb
     return founderNumber;
   });
 }
+
