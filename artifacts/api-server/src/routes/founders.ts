@@ -1,5 +1,5 @@
 import { timingSafeEqual } from "node:crypto";
-import { and, asc, eq, inArray, isNull } from "drizzle-orm";
+import { and, asc, eq, inArray, isNull, lte } from "drizzle-orm";
 import { Router, type IRouter, type Request, type Response } from "express";
 import {
   db,
@@ -12,6 +12,7 @@ import {
 } from "@workspace/db";
 import { clerkRequireAuth } from "../middlewares/clerkRequireAuth";
 import { escapeHtml, sendEmail, sendEmailBatch } from "../lib/email";
+import { buildFounderWelcomeEmail, FOUNDER_SPOT_LIMIT } from "../lib/founderWelcomeEmail";
 
 const router: IRouter = Router();
 
@@ -21,7 +22,7 @@ router.get("/founders/me", clerkRequireAuth, async (req, res) => {
     .from(founderMemberships)
     .where(eq(founderMemberships.userId, userId))
     .limit(1);
-  res.json(membership ? { isFounder: true, founderNumber: membership.founderNumber, totalFounderSpots: 1000 } : { isFounder: false, founderNumber: null, totalFounderSpots: 1000 });
+  res.json(membership ? { isFounder: true, founderNumber: membership.founderNumber, totalFounderSpots: FOUNDER_SPOT_LIMIT } : { isFounder: false, founderNumber: null, totalFounderSpots: FOUNDER_SPOT_LIMIT });
 });
 
 router.post("/admin/founders/backfill", async (req: Request, res: Response) => {
@@ -56,7 +57,7 @@ router.post("/admin/founders/backfill", async (req: Request, res: Response) => {
         .for("update");
       if (state?.initializedAt) return;
 
-      const founderUsers = clerkUsers.slice(0, 1000);
+      const founderUsers = clerkUsers.slice(0, FOUNDER_SPOT_LIMIT);
       for (const [index, user] of founderUsers.entries()) {
         const addresses = user.email_addresses ?? [];
         const primary = addresses.find(address => address.id === user.primary_email_address_id)
@@ -97,12 +98,14 @@ router.post("/admin/founders/backfill", async (req: Request, res: Response) => {
       founderNumber: founderMemberships.founderNumber,
       email: usersTable.email,
       firstName: usersTable.firstName,
-      unsubscribeToken: userSettingsTable.featureUpdatesUnsubscribeToken,
     })
       .from(founderMemberships)
       .innerJoin(usersTable, eq(usersTable.id, founderMemberships.userId))
-      .innerJoin(userSettingsTable, eq(userSettingsTable.userId, usersTable.id))
-      .where(and(isNull(founderMemberships.welcomeEmailSentAt), eq(usersTable.emailVerified, true)))
+      .where(and(
+        lte(founderMemberships.founderNumber, FOUNDER_SPOT_LIMIT),
+        isNull(founderMemberships.welcomeEmailSentAt),
+        eq(usersTable.emailVerified, true),
+      ))
       .orderBy(asc(founderMemberships.founderNumber));
     const appUrl = process.env.APP_BASE_URL?.trim() || "https://theryn.dev";
     let sent = 0;
@@ -112,17 +115,14 @@ router.post("/admin/founders/backfill", async (req: Request, res: Response) => {
       if (batch.length === 0) continue;
       try {
         await sendEmailBatch(batch.map(row => {
-          const greeting = row.firstName ? `Hi ${escapeHtml(row.firstName)},` : "Hello,";
-          const subject = `You're THERYN AI founder #${row.founderNumber}`;
-          const unsubscribeUrl = new URL(`/api/feature-updates/unsubscribe/${row.unsubscribeToken}`, appUrl).toString();
+          const message = buildFounderWelcomeEmail({ appUrl, firstName: row.firstName, founderNumber: row.founderNumber });
           return {
             to: row.email!,
-            subject,
-            text: `${greeting}\n\nCongratulations! You're founder #${row.founderNumber} in the first 1,000 THERYN AI users. Your account has lifetime access to THERYN Ultra.\n\n${appUrl}`,
-            html: `<main style="font-family:Arial,sans-serif;max-width:560px;margin:0 auto;color:#171717"><h1>THERYN AI founder #${row.founderNumber}</h1><p>${greeting}</p><p>Congratulations! Your account has lifetime access to THERYN Ultra.</p><p><a href="${escapeHtml(appUrl)}">Open THERYN AI</a></p><p><a href="${escapeHtml(unsubscribeUrl)}">Unsubscribe from feature preview emails</a></p></main>`,
-            unsubscribeUrl,
+            subject: message.subject,
+            text: message.text,
+            html: message.html,
           };
-        }), `founder-backfill-${offset}`);
+        }), `founder-backfill-${batch[0].founderNumber}-${batch[batch.length - 1].founderNumber}`);
         const userIds = batch.map(row => row.userId);
         await db.update(founderMemberships)
           .set({ welcomeEmailSentAt: new Date() })
@@ -136,7 +136,7 @@ router.post("/admin/founders/backfill", async (req: Request, res: Response) => {
       .from(founderProgramState)
       .where(eq(founderProgramState.id, 1))
       .limit(1);
-    res.json({ founderSpotsAssigned: Math.min((state?.nextFounderNumber ?? 1) - 1, 1000), welcomeEmailsSent: sent, welcomeEmailsFailed: failed });
+    res.json({ founderSpotsAssigned: Math.min((state?.nextFounderNumber ?? 1) - 1, FOUNDER_SPOT_LIMIT), welcomeEmailsSent: sent, welcomeEmailsFailed: failed });
   } catch (error) {
     req.log?.error({ err: error }, "Founder backfill failed");
     res.status(502).json({ error: "Founder backfill failed. Check server logs and retry." });
@@ -293,3 +293,4 @@ interface ClerkBackfillUser {
 }
 
 export default router;
+
